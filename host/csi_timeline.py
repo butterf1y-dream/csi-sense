@@ -10,26 +10,42 @@
 import argparse
 import csv
 import os
+import re
 
 import numpy as np
+
+CLASSIC_HEADER = ("type,id,mac,rssi,rate,sig_mode,mcs,bandwidth,smoothing,"
+                  "not_sounding,aggregation,stbc,fec_coding,sgi,noise_floor,"
+                  "ampdu_cnt,channel,secondary_channel,local_timestamp,ant,"
+                  "sig_len,rx_format,len,first_word,data").split(",")
+C6_HEADER = ("type,seq,mac,rssi,rate,noise_floor,fft_gain,agc_gain,channel,"
+             "local_timestamp,sig_len,rx_state,len,first_word,data").split(",")
 
 
 def load(path):
     ts, amps = [], []
-    with open(path) as f:
-        for row in csv.DictReader(f):
-            try:
-                ts.append(int(row["local_timestamp"]))
-                d = row.get("data", "").strip().strip('"').strip("[]")
-                vals = np.fromstring(d, dtype=int, sep=",")
-                m = (vals.size // 2) * 2
-                if m < 4:
-                    ts.pop()
-                    continue
-                v = vals[:m].reshape(-1, 2).astype(float)
-                amps.append(np.sqrt(v[:, 0] ** 2 + v[:, 1] ** 2))
-            except (ValueError, KeyError):
+    rows = list(csv.reader(open(path)))
+    if rows and rows[0] and rows[0][0] == "CSI_DATA":
+        header = CLASSIC_HEADER if len(rows[0]) == 25 else C6_HEADER
+        rows.insert(0, header)
+    fields = rows[0]
+    for row in rows[1:]:
+        row = dict(zip(fields, row))
+        try:
+            ts.append(int(row["local_timestamp"]))
+            d = row.get("data", "").strip().strip('"').strip("[]")
+            vals = np.array([int(x) for x in re.findall(r"-?\d+", d)],
+                            dtype=int)
+            m = (vals.size // 2) * 2
+            if m < 4:
+                ts.pop()
                 continue
+            v = vals[:m].reshape(-1, 2).astype(float)
+            amps.append(np.sqrt(v[:, 0] ** 2 + v[:, 1] ** 2))
+        except (ValueError, KeyError):
+            if len(ts) > len(amps):
+                ts.pop()
+            continue
     return np.array(ts), amps
 
 
@@ -45,8 +61,12 @@ def main():
     if len(amps) < 10:
         raise SystemExit("프레임 부족")
 
-    a = np.asarray(amps)
+    a = np.asarray(amps, dtype=object)
+    m = int(np.median([x.shape[0] for x in amps]))
+    keep = [i for i, x in enumerate(amps) if x.shape[0] >= m]
+    a = np.stack([amps[i][:m] for i in keep])
     md = np.mean(np.abs(np.diff(a, axis=0)), axis=1)
+    ts = ts[keep]
     t = ts[1:] - ts[0]  # 시작점 기준 us
 
     sec = (t // (1_000_000 * args.win)).astype(int)

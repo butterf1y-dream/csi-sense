@@ -19,6 +19,13 @@ try:
 except ImportError:
     sys.exit("pyserial 필요: .venv/bin/pip install -r host/requirements.txt")
 
+CLASSIC_HEADER = ("type,id,mac,rssi,rate,sig_mode,mcs,bandwidth,smoothing,"
+                  "not_sounding,aggregation,stbc,fec_coding,sgi,noise_floor,"
+                  "ampdu_cnt,channel,secondary_channel,local_timestamp,ant,"
+                  "sig_len,rx_format,len,first_word,data")
+C6_HEADER = ("type,seq,mac,rssi,rate,noise_floor,fft_gain,agc_gain,channel,"
+             "local_timestamp,sig_len,rx_state,len,first_word,data")
+
 
 def main():
     ap = argparse.ArgumentParser(description="CSI 라벨 기록")
@@ -40,9 +47,11 @@ def main():
     header = None
     n = 0
     t_end = time.time() + args.seconds
+    use_stdin = sys.stdin.isatty()
     with open(path, "w") as f:
         while time.time() < t_end:
-            r, _, _ = select.select([ser, sys.stdin], [], [], 0.2)
+            watch = [ser] + ([sys.stdin] if use_stdin else [])
+            r, _, _ = select.select(watch, [], [], 0.2)
             for fd in r:
                 if fd is ser:
                     line = ser.readline().decode("utf-8", "replace").strip()
@@ -53,8 +62,11 @@ def main():
                             f.write(line + "\n")
                         continue
                     if header is None:
-                        # 헤더를 못 받았으면 일단 쓰고 진행
-                        pass
+                        # 헤더를 못 받았으면 컬럼 수로 칩 구분 후 생성
+                        ncol = line.count(",") + 1
+                        header = (CLASSIC_HEADER if ncol == 25
+                                  else C6_HEADER)
+                        f.write(header + "\n")
                     f.write(line + "\n")
                     n += 1
                     if n % 500 == 0:
