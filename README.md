@@ -31,6 +31,7 @@ cd ../csi_recv && idf.py -p /dev/ttyUSB0 flash
 .venv/bin/python host/csi_baseline.py data/csi/still_*.csv data/csi/walk_*.csv
 .venv/bin/python host/csi_timeline.py data/csi/hand_xxx.csv -o out/timeline.png
 .venv/bin/python host/csi_ml.py data/csi/still_*.csv data/csi/hand_*.csv
+.venv/bin/python host/csi_delay.py data/csi/still_*.csv data/csi/hand_*.csv -o out/pdp.png
 ```
 
 ## 주의
