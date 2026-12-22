@@ -52,7 +52,7 @@ def load(path):
 def main():
     ap = argparse.ArgumentParser(description="CSI 초별 타임라인")
     ap.add_argument("csv")
-    ap.add_argument("-o", "--out", default="out/timeline.png")
+    ap.add_argument("-o", "--out", default="out/plots/timeline.png")
     ap.add_argument("--thr", type=float, default=5.8)
     ap.add_argument("--win", type=int, default=1, help="집계 단위(초)")
     args = ap.parse_args()

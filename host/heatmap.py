@@ -60,7 +60,7 @@ def idw(points, xs, ys, power=2.0):
 def main():
     ap = argparse.ArgumentParser(description="wifi_mapper 히트맵")
     ap.add_argument("points")
-    ap.add_argument("-o", "--out", default="out")
+    ap.add_argument("-o", "--out", default="out/plots")
     ap.add_argument("--step", type=float, default=0.5, help="그리드 간격(m)")
     ap.add_argument("--power", type=float, default=2.0, help="IDW 거듭제곱")
     ap.add_argument("--only", type=int, default=None, help="특정 AP id만")

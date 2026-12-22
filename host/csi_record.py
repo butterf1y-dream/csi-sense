@@ -33,7 +33,8 @@ def main():
     ap.add_argument("--baud", type=int, default=921600)
     ap.add_argument("--label", default="still")
     ap.add_argument("--seconds", type=int, default=60)
-    ap.add_argument("--outdir", default="data/csi")
+    ap.add_argument("--outdir", default="out/dataset",
+                    help="라벨 CSV 저장 위치 (기본 out/dataset)")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)

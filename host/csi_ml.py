@@ -171,9 +171,9 @@ def main():
         ax.grid(alpha=0.3)
         ax.legend()
         fig.tight_layout()
-        os.makedirs("out", exist_ok=True)
-        fig.savefig("out/learning_curve.png", dpi=130)
-        print("저장: out/learning_curve.png")
+        os.makedirs("out/plots", exist_ok=True)
+        fig.savefig("out/plots/learning_curve.png", dpi=130)
+        print("저장: out/plots/learning_curve.png")
 
     clf.fit(X, y)
     if args.save:

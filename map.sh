@@ -15,4 +15,4 @@ if [ ! -f "$PTS" ]; then
     exit 1
 fi
 
-exec .venv/bin/python host/heatmap.py "$PTS" -o out --step 0.5 --html "$@"
+exec .venv/bin/python host/heatmap.py "$PTS" -o out/plots --step 0.5 --html "$@"

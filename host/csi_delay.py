@@ -110,7 +110,7 @@ def mp_histogram(frames, n_paths, max_show=8):
 def main():
     ap = argparse.ArgumentParser(description="CSI 지연 프로파일")
     ap.add_argument("files", nargs="+")
-    ap.add_argument("-o", "--out", default="out/pdp.png")
+    ap.add_argument("-o", "--out", default="out/plots/pdp.png")
     ap.add_argument("--nfft", type=int, default=1024)
     ap.add_argument("--peaks", type=int, default=3)
     ap.add_argument("-m", "--max-dist", type=float, default=60.0,
