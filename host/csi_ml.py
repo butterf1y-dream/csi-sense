@@ -72,6 +72,8 @@ def main():
     ap.add_argument("--predict", default=None,
                     help="이 파일의 프레임별 예측도 출력")
     ap.add_argument("--model", default="rf", choices=["rf", "lr"])
+    ap.add_argument("--verbose", action="store_true",
+                    help="폴드별 점수 + 학습 곡선 그래프(out/learning_curve.png)")
     args = ap.parse_args()
 
     paths = []
@@ -111,6 +113,41 @@ def main():
     pred = cross_val_predict(clf, X, y, groups=g, cv=cv)
     summarize(f"초 단위 그룹 CV ({args.model}, {n_groups} 그룹, "
               f"{len(paths)} 파일)", y, pred)
+
+    if args.verbose:
+        from sklearn.model_selection import cross_val_score, learning_curve
+        scores = cross_val_score(clf, X, y, groups=g, cv=cv)
+        print("폴드별 정확도:", ", ".join(f"{s*100:.1f}%" for s in scores))
+        print(f"평균 {scores.mean()*100:.1f}% ± {scores.std()*100:.1f}%")
+
+        sizes, train_sc, test_sc = learning_curve(
+            clf, X, y, groups=g, cv=cv, train_sizes=np.linspace(0.1, 1.0, 6),
+            scoring="accuracy")
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        from matplotlib import font_manager
+        for _f in ("Noto Sans CJK KR", "NanumGothic", "Malgun Gothic"):
+            if any(f.name == _f for f in font_manager.fontManager.ttflist):
+                plt.rcParams["font.family"] = _f
+                break
+        plt.rcParams["axes.unicode_minus"] = False
+        fig, ax = plt.subplots(figsize=(8, 5))
+        ax.plot(sizes, train_sc.mean(axis=1) * 100, "o-", label="학습")
+        ax.plot(sizes, test_sc.mean(axis=1) * 100, "o-", label="검증(CV)")
+        ax.fill_between(sizes,
+                        (test_sc.mean(axis=1) - test_sc.std(axis=1)) * 100,
+                        (test_sc.mean(axis=1) + test_sc.std(axis=1)) * 100,
+                        alpha=0.2)
+        ax.set_xlabel("학습 프레임 수")
+        ax.set_ylabel("정확도 (%)")
+        ax.set_title("학습 곡선")
+        ax.grid(alpha=0.3)
+        ax.legend()
+        fig.tight_layout()
+        os.makedirs("out", exist_ok=True)
+        fig.savefig("out/learning_curve.png", dpi=130)
+        print("저장: out/learning_curve.png")
 
     clf.fit(X, y)
     if args.predict:
