@@ -66,12 +66,26 @@ def summarize(name, y_true, y_pred):
     print(classification_report(y_true, y_pred, zero_division=0))
 
 
+def predict_file(clf, classes, path):
+    """새 파일의 프레임별 예측 비율을 출력."""
+    Xn, _ = load(path)
+    proba = clf.predict_proba(Xn)
+    print(f"\n=== {os.path.basename(path)} 예측 ({len(Xn)} 프레임) ===")
+    for i, c in enumerate(classes):
+        hit = (np.argmax(proba, axis=1) == i).mean() * 100
+        print(f"  {c:>6}: {hit:5.1f}% (평균 확률 {proba[:, i].mean():.2f})")
+
+
 def main():
     ap = argparse.ArgumentParser(description="CSI 프레임 분류")
-    ap.add_argument("files", nargs="+", help="라벨 CSV들 (still_*.csv ...)")
+    ap.add_argument("files", nargs="*", help="라벨 CSV들 (still_*.csv ...)")
     ap.add_argument("--predict", default=None,
                     help="이 파일의 프레임별 예측도 출력")
     ap.add_argument("--model", default="rf", choices=["rf", "lr"])
+    ap.add_argument("--save", default=None, metavar="PATH",
+                    help="학습된 모델 저장 (예: out/model.joblib)")
+    ap.add_argument("--load", default=None, metavar="PATH",
+                    help="저장된 모델 불러오기 (학습 생략, --predict와 함께)")
     ap.add_argument("--verbose", action="store_true",
                     help="폴드별 점수 + 학습 곡선 그래프(out/learning_curve.png)")
     args = ap.parse_args()
@@ -81,6 +95,18 @@ def main():
         found = glob.glob(pat)
         paths.extend(found if found else [pat])
     paths = list(dict.fromkeys(paths))
+
+    # 저장된 모델만 불러와서 예측하는 모드 (학습 생략)
+    if args.load:
+        import joblib
+        bundle = joblib.load(args.load)
+        clf = bundle["model"]
+        classes = bundle["classes"]
+        print(f"모델 불러옴: {args.load} (클래스: {', '.join(map(str, classes))})")
+        if args.predict:
+            predict_file(clf, classes, args.predict)
+        return
+
     if len(paths) < 2:
         sys.exit("라벨 파일이 2개 이상 필요 (예: still_*.csv hand_*.csv)")
 
@@ -150,15 +176,13 @@ def main():
         print("저장: out/learning_curve.png")
 
     clf.fit(X, y)
+    if args.save:
+        import joblib
+        os.makedirs(os.path.dirname(args.save) or ".", exist_ok=True)
+        joblib.dump({"model": clf, "classes": list(clf.classes_)}, args.save)
+        print(f"모델 저장: {args.save}  (클래스: {', '.join(map(str, clf.classes_))})")
     if args.predict:
-        Xn, _ = load(args.predict)
-        proba = clf.predict_proba(Xn)
-        classes = clf.classes_
-        print(f"\n=== {os.path.basename(args.predict)} 예측 "
-              f"({len(Xn)} 프레임) ===")
-        for i, c in enumerate(classes):
-            hit = (np.argmax(proba, axis=1) == i).mean() * 100
-            print(f"  {c:>6}: {hit:5.1f}% (평균 확률 {proba[:, i].mean():.2f})")
+        predict_file(clf, clf.classes_, args.predict)
 
 
 if __name__ == "__main__":
