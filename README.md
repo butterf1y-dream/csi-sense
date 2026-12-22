@@ -18,6 +18,12 @@ C6 + ESP32로 Wi-Fi 신호를 재는 실험 모음.
 
 ## csi (움직임 감지)
 
+PC 환경 준비 (처음 한 번):
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r host/requirements.txt
+```
+
 ```bash
 # C6 = 송신, ESP32 = 수신 (1m 이상 떨어뜨리기)
 cd csi/csi_send && idf.py -p /dev/ttyACM0 flash
