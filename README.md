@@ -1,12 +1,58 @@
 # last_wish
 
-C6 + ESP32로 Wi-Fi 신호를 재는 실험 모음.
+Wi-Fi 신호로 공간을 읽는 프로젝트.
+ESP32 계열 보드(C6 / ESP32)로 CSI·RSSI를 수집해서 움직임 감지, ML 분류,
+SAR 이미징까지 단계적으로 진행한다.
 
-- `firmware/` — C6 수동 스캐너 (주변 AP의 BSSID/RSSI 수집)
-- `csi/` — 송신기/수신기 (서브캐리어 변화로 움직임 감지)
-- `host/` — PC 스크립트 (기록 + 지도 + 베이스라인)
+## 구성
 
-측정 데이터는 로컬 전용. git에 안 올라감.
+- `firmware/` — C6 수동 스캐너 (주변 AP의 BSSID/RSSI 수집 → 지도)
+- `csi/` — CSI 송신기/수신기 펌웨어 + 브라우저 실시간 뷰어
+- `host/` — PC 도구 (기록, 분석, ML, SAR 이미징, 보드 GUI)
+
+## PC 환경 (처음 한 번)
+
+```bash
+python3 -m venv --system-site-packages .venv
+.venv/bin/pip install -r host/requirements.txt
+```
+
+## wifi_mapper — RSSI 지도
+
+```bash
+./flash.sh            # C6에 스캐너 올리기
+./log.sh              # 걸어다니며 p x,y → q로 종료
+./map.sh              # out/plots/ 에 2D + 3D HTML 지도
+```
+
+## csi — 움직임 감지 / ML / SAR
+
+펌웨어:
+
+```bash
+cd csi/csi_send && idf.py -p /dev/ttyACM0 flash   # 송신
+cd ../csi_recv && idf.py -p /dev/ttyUSB0 flash    # 수신
+```
+
+실시간 그래프: `csi/tools/csi_viewer.html` 을 Chrome으로 열기.
+
+PC 도구:
+
+```bash
+.venv/bin/python host/board_ui.py           # 보드 연결 상태 GUI
+.venv/bin/python host/csi_record.py --port /dev/ttyUSB0 --label still --seconds 60
+.venv/bin/python host/csi_dual.py --ports /dev/ttyACM0,/dev/ttyACM1 --seconds 20
+.venv/bin/python host/csi_baseline.py out/dataset/still_*.csv out/dataset/hand_*.csv
+.venv/bin/python host/csi_timeline.py out/dataset/hand_xxx.csv
+.venv/bin/python host/csi_ml.py out/dataset/still_*.csv out/dataset/hand_*.csv --verbose
+.venv/bin/python host/csi_delay.py out/dataset/still_*.csv out/dataset/hand_*.csv --mp 4
+.venv/bin/python host/sar_collect.py --port /dev/ttyACM0 --positions 10
+.venv/bin/python host/csi_sar.py 'out/dataset/sar_*_p*.csv' --sender 0.5,2 --rx0 0,0 --grid -1,2,-0.5,3
+```
+
+## 데이터 정책
+
+측정 원본은 로컬 전용 (gitignore). 공개용은 익명화 사본만.
 
 ```
 out/
@@ -17,39 +63,8 @@ out/
 public/dataset/  # 익명화 후 공개 가능한 사본 (SSID→AP_n, MAC→02:...)
 ```
 
-익명화: `.venv/bin/python host/anonymize.py data/csi/*.csv` (매핑은 out/private_map.csv, gitignore됨)
-
-## wifi_mapper (RSSI 지도)
-
-```bash
-./flash.sh            # C6에 스캐너 올리기
-./log.sh              # 걸어다니며 p x,y → q로 종료
-./map.sh              # out/map_3d.html 생성
-```
-
-## csi (움직임 감지)
-
-PC 환경 준비 (처음 한 번):
-```bash
-python3 -m venv --system-site-packages .venv
-.venv/bin/pip install -r host/requirements.txt
-```
-
-```bash
-# C6 = 송신, ESP32 = 수신 (1m 이상 떨어뜨리기)
-cd csi/csi_send && idf.py -p /dev/ttyACM0 flash
-cd ../csi_recv && idf.py -p /dev/ttyUSB0 flash
-
-# 실시간 그래프: csi/tools/csi_viewer.html 을 Chrome으로 열기
-
-# 라벨 기록 + 임계값
-.venv/bin/python host/csi_record.py --port /dev/ttyUSB0 --label still --seconds 60
-.venv/bin/python host/csi_record.py --port /dev/ttyUSB0 --label walk --seconds 60
-.venv/bin/python host/csi_baseline.py data/csi/still_*.csv data/csi/walk_*.csv
-.venv/bin/python host/csi_timeline.py data/csi/hand_xxx.csv -o out/timeline.png
-.venv/bin/python host/csi_ml.py data/csi/still_*.csv data/csi/hand_*.csv
-.venv/bin/python host/csi_delay.py data/csi/still_*.csv data/csi/hand_*.csv -o out/pdp.png
-```
+익명화: `.venv/bin/python host/anonymize.py data/csi/*.csv`
+(매핑은 `out/private_map.csv`, gitignore됨)
 
 ## 주의
 
