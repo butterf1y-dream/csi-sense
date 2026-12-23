@@ -50,6 +50,7 @@
 <main>
   <section>
     <canvas id="scene"></canvas>
+    <div class="muted" id="dbg" style="margin-top:6px">3D 디버그</div>
     <div class="panel" style="margin-top:12px">
       <h3>활동 타임라인 <span class="muted" id="tlinfo"></span></h3>
       <canvas id="timeline" height="64"></canvas>
@@ -93,6 +94,8 @@ const MODEL_URL =
 const $ = id => document.getElementById(id);
 let meta = null;      // 모델 명세 (클래스 이름 등)
 let WEIGHTS = null;  // 로지스틱 회귀 가중치
+const dbg = t => { const d = $("dbg"); if (d) d.textContent = t; };
+window.addEventListener("error", e => dbg("JS 에러: " + e.message));
 
 // ───────────────────────────── 3D 씬 ─────────────────────────────
 const canvas = $("scene");
@@ -104,7 +107,8 @@ const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
 camera.position.set(2.2, 1.6, 3.4);
 camera.lookAt(0, 0.9, 0);
 
-scene.add(new THREE.GridHelper(6, 12, 0x243349, 0x1a2434));
+scene.add(new THREE.GridHelper(6, 12, 0x4a6a9a, 0x2a3f5f));
+scene.add(new THREE.AxesHelper(1.5));
 scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x202020, 1.6));
 const dir = new THREE.DirectionalLight(0xffffff, 1.4);
 dir.position.set(2, 4, 2);
@@ -129,18 +133,22 @@ function setActivity(act) {
 new GLTFLoader().load(MODEL_URL, gltf => {
   const model = gltf.scene;
   scene.add(model);
-  // 모델 크기를 자동 측정해서 카메라/바닥을 맞춘다
+  // 모델 원본 단위가 매우 크므로(수백 단위) 키를 1.7m로 정규화한다
   const box = new THREE.Box3().setFromObject(model);
   const size = box.getSize(new THREE.Vector3());
-  model.position.y -= box.min.y;                 // 발을 바닥(y=0)에
-  const maxDim = Math.max(size.x, size.y, size.z);
-  camera.position.set(maxDim * 1.4, size.y * 0.65, maxDim * 1.9);
-  camera.lookAt(0, size.y * 0.45, 0);
+  const targetH = 1.7;
+  const k = targetH / size.y;
+  model.scale.setScalar(k);
+  model.position.y = -box.min.y * k;          // 발을 바닥(y=0)에
+  camera.position.set(2.6, 1.5, 3.4);
+  camera.lookAt(0, 0.9, 0);
+  dbg(`GLB OK — 원본 크기 ${size.x.toFixed(0)}, ${size.y.toFixed(0)}, ` +
+      `${size.z.toFixed(0)} → x${k.toFixed(3)} 스케일`);
   mixer = new THREE.AnimationMixer(model);
   for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
   setActivity("still");
 }, undefined, e => {
-  console.error("GLB 로드 실패", e);
+  dbg("GLB 로드 실패: " + (e && e.message ? e.message : e));
 });
 
 function resize() {
