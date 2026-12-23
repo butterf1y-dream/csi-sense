@@ -139,7 +139,11 @@ new GLTFLoader().load(MODEL_URL, gltf => {
   const targetH = 1.7;
   const k = targetH / size.y;
   model.scale.setScalar(k);
-  model.position.y = -box.min.y * k;          // 발을 바닥(y=0)에
+  // 수평으로도 원점에 오게 하고, 발을 바닥(y=0)에 맞춘다
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.set(-center.x * k, -box.min.y * k, -center.z * k);
+  // 스킨드 메시는 바운딩 박스가 어긋나 컬링될 수 있으므로 해제
+  model.traverse(o => { if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false; });
   camera.position.set(2.6, 1.5, 3.4);
   camera.lookAt(0, 0.9, 0);
   dbg(`GLB OK — 원본 크기 ${size.x.toFixed(0)}, ${size.y.toFixed(0)}, ` +
