@@ -117,19 +117,23 @@ scene.add(dir);
 // ───────────────────────── 캐릭터 + 애니메이션 ─────────────────────────
 let mixer = null;
 const actions = {};
-let currentAction = null;
+let currentClip = null;
 let activity = "still";
 
 function setActivity(act) {
   activity = act;
   const clip = act === "hand" ? "Wave" : act === "walk" ? "Walking" : "Idle";
-  const next = actions[clip] || actions["Idle"];
-  if (!next || next === currentAction) return;
-  next.reset();
-  next.setEffectiveTimeScale(clip === "Wave" ? 1.6 : 1);  // 손 흔들기는 빠르게
-  next.fadeIn(0.3).play();
-  if (currentAction) currentAction.fadeOut(0.3);
-  currentAction = next;
+  if (!actions[clip] || clip === currentClip) return;
+  currentClip = clip;
+  for (const [name, a] of Object.entries(actions)) {
+    if (name === clip) {
+      a.enabled = true;
+      a.setEffectiveTimeScale(name === "Wave" ? 1.6 : 1);
+      a.fadeIn(0.3);
+    } else {
+      a.fadeOut(0.3);
+    }
+  }
 }
 
 new GLTFLoader().load(MODEL_URL, gltf => {
@@ -154,7 +158,13 @@ new GLTFLoader().load(MODEL_URL, gltf => {
   dbg(`GLB OK — 원본 크기 ${size.x.toFixed(0)}, ${size.y.toFixed(0)}, ` +
       `${size.z.toFixed(0)} → x${k.toFixed(3)} 스케일`);
   mixer = new THREE.AnimationMixer(model);
-  for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
+  // 모든 애니메이션을 계속 재생해두고 가중치로만 전환 (리셋 없음)
+  for (const c of gltf.animations) {
+    const a = mixer.clipAction(c);
+    a.play();
+    a.setEffectiveWeight(0);
+    actions[c.name] = a;
+  }
   setActivity("still");
 }, undefined, e => {
   dbg("GLB 로드 실패: " + (e && e.message ? e.message : e));
@@ -304,10 +314,16 @@ async function loadCsv(text) {
   applyAt(0);
 }
 
+const hist = [];   // 최근 윈도우 활동 (다수결로 깜빡임 억제)
 function applyAt(i) {
   if (!sequence.length) return;
   const s = sequence[Math.min(i, sequence.length - 1)];
-  setActivity(s.activity);
+  hist.push(s.activity);
+  if (hist.length > 3) hist.shift();
+  const counts = {};
+  for (const a of hist) counts[a] = (counts[a] || 0) + 1;
+  const stable = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0];
+  setActivity(stable);
   $("now").textContent = s.activity;
   showBars(s.avg);
   drawTimeline();
