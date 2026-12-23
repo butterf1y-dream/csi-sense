@@ -1,0 +1,18 @@
+{
+  "features": [
+    "amp_mean",
+    "amp_std",
+    "amp_median",
+    "diff_mean",
+    "diff_std",
+    "diff_max",
+    "amp_p10",
+    "amp_p90"
+  ],
+  "classes": [
+    "hand",
+    "still"
+  ],
+  "input": "CSI_DATA 한 줄의 data 배열 ([I,Q,I,Q...])",
+  "output": "클래스별 확률"
+}

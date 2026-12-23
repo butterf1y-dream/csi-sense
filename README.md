@@ -72,5 +72,20 @@ public/dataset/  # 익명화 후 공개 가능한 사본 (SSID→AP_n, MAC→02:
 익명화: `.venv/bin/python host/anonymize.py data/csi/*.csv`
 (매핑은 `out/private_map.csv`, gitignore됨)
 
+## 하드웨어 없는 데모 (public/demo)
+
+CSI CSV만 있으면 보드 없이 브라우저에서 사용 가능:
+
+```bash
+cd public && python3 -m http.server 8000
+# 브라우저에서 http://localhost:8000/demo/index.html (분류 + 그래프)
+#            http://localhost:8000/demo/avatar.html (3D 활동 뷰어/재생)
+```
+
+- `index.html` — CSI CSV 드래그 → 활동 분류 + 서브캐리어 그래프
+- `avatar.html` — 3D 사람 모형이 활동에 따라 움직임, CSV 재생 + Web Serial 실시간
+- 모델: `public/model/csi_classifier.onnx` (1KB) + 특징 명세 JSON
+- 모델 재생성: `.venv/bin/python host/export_onnx.py <라벨 CSV들>`
+
 
 MIT (LICENSE 참조)

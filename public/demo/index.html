@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>last_wish CSI 데모</title>
+<style>
+  :root { --bg:#0b1220; --panel:#121c2e; --line:#243349; --text:#e8eef8;
+          --muted:#8fa3c0; --accent:#59c8ff; --good:#79ffbb; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text);
+         font-family:"Segoe UI", "Noto Sans KR", sans-serif; }
+  header { padding:22px 28px; border-bottom:1px solid var(--line); }
+  h1 { margin:0; font-size:20px; }
+  h1 span { color:var(--accent); }
+  header p { margin:6px 0 0; color:var(--muted); font-size:13px; }
+  main { max-width:1100px; margin:0 auto; padding:20px 28px;
+         display:grid; grid-template-columns: 1fr 340px; gap:18px; }
+  .panel { background:var(--panel); border:1px solid var(--line);
+           border-radius:10px; padding:16px; }
+  #drop { border:2px dashed var(--line); border-radius:10px; padding:30px;
+          text-align:center; color:var(--muted); cursor:pointer;
+          transition:border-color .15s; }
+  #drop.over, #drop:hover { border-color:var(--accent); color:var(--text); }
+  #drop b { color:var(--accent); }
+  canvas { width:100%; height:260px; display:block;
+           background:#0a1424; border-radius:6px; }
+  .bars { display:flex; flex-direction:column; gap:10px; margin-top:14px; }
+  .bar-row { display:grid; grid-template-columns: 90px 1fr 52px; gap:8px;
+             align-items:center; font-size:13px; }
+  .bar { height:14px; background:#1c2a40; border-radius:7px;
+         overflow:hidden; }
+  .bar > div { height:100%; width:0%; background:var(--accent);
+               border-radius:7px; transition:width .25s; }
+  .bar-row.best .bar > div { background:var(--good); }
+  .muted { color:var(--muted); font-size:12px; }
+  #status { margin-top:10px; font-size:13px; color:var(--muted); }
+  code { background:#0a1424; padding:1px 5px; border-radius:4px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>last_wish <span>CSI 데모</span></h1>
+  <p>CSI CSV를 넣으면 활동을 분류하고 서브캐리어 그래프를 보여줍니다.
+     브라우저에서만 동작 (하드웨어 불필요)</p>
+</header>
+
+<main>
+  <section class="panel">
+    <div id="drop">
+      <b>CSI CSV를 여기에 드래그</b>하거나 <b>클릭</b>해서 선택<br>
+      <span class="muted">ESP32/C6 CSI_DATA 형식 (esp-csi 뷰어의 CSV 포함)</span>
+    </div>
+    <div style="margin-top:14px">
+      <canvas id="chart" width="900" height="260"></canvas>
+    </div>
+    <div class="muted" style="margin-top:8px" id="chartinfo">
+      평균 진폭 (프레임별, 앞 400프레임)
+    </div>
+  </section>
+
+  <aside class="panel">
+    <h3 style="margin:0 0 10px">활동 분류</h3>
+    <div class="bars" id="bars"></div>
+    <div id="status">모델 로딩 중...</div>
+    <p class="muted" style="margin-top:16px">
+      모델: 로지스틱 회귀 (ONNX, 1KB) · <code>public/model/</code><br>
+      특징: 진폭 평균/표준편차/중앙값, 프레임 차이, p10/p90
+    </p>
+  </aside>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+<script>
+const DROP = document.getElementById("drop");
+const CHART = document.getElementById("chart");
+const BARS = document.getElementById("bars");
+const STATUS = document.getElementById("status");
+let session = null, meta = null;
+
+// ── CSI 한 줄에서 I/Q 배열 뽑기 ──────────────────────────────
+function parseDataField(line) {
+  // 마지막 따옴표 필드: "[I,Q,I,Q,...]"
+  const m = line.match(/"\[([^\]]*)\]"\s*$/);
+  if (!m) return null;
+  const vals = [];
+  for (const tok of m[1].split(",")) {
+    const v = parseInt(tok, 10);
+    if (!Number.isNaN(v)) vals.push(v);
+  }
+  return vals.length >= 8 ? vals : null;
+}
+
+// ── 파이썬과 동일한 8개 특징 ────────────────────────────────
+function percentile(sorted, p) {
+  // numpy 기본(linear) 방식
+  const n = sorted.length;
+  if (n === 1) return sorted[0];
+  const pos = (n - 1) * p / 100;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+function mean(a) { return a.reduce((s, v) => s + v, 0) / a.length; }
+function std(a, m) {
+  return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length);
+}
+
+function features(prev, amps) {
+  const n = amps.length;
+  const m = mean(amps);
+  const sorted = [...amps].sort((a, b) => a - b);
+  const diff = amps.map((v, i) => Math.abs(v - (prev ? prev[i] : v)));
+  return [
+    m, std(amps, m), percentile(sorted, 50),
+    mean(diff), std(diff, mean(diff)), Math.max(...diff),
+    percentile(sorted, 10), percentile(sorted, 90),
+  ];
+}
+
+// ── CSV → 프레임 특징 행렬 ─────────────────────────────────
+function extractFeatures(text) {
+  const feats = [], ampsSeries = [];
+  let prev = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith("CSI_DATA")) continue;
+    const vals = parseDataField(line);
+    if (!vals) continue;
+    const m = (vals.length >> 1) << 1;
+    const amps = [];
+    for (let i = 0; i < m; i += 2) {
+      // [imag, real] 순서 (문서 기준)
+      amps.push(Math.hypot(vals[i], vals[i + 1]));
+    }
+    feats.push(features(prev, amps));
+    ampsSeries.push(mean(amps));
+    prev = amps;
+  }
+  return { feats, ampsSeries };
+}
+
+// ── 그래프 ─────────────────────────────────────────────────
+function drawChart(series) {
+  const ctx = CHART.getContext("2d");
+  const W = CHART.width, H = CHART.height;
+  ctx.clearRect(0, 0, W, H);
+  if (!series.length) return;
+  const N = Math.min(series.length, 400);
+  const lo = Math.min(...series.slice(0, N));
+  const hi = Math.max(...series.slice(0, N));
+  const pad = 30;
+  ctx.strokeStyle = "#243349";
+  ctx.beginPath();
+  ctx.moveTo(pad, H - pad); ctx.lineTo(W - 10, H - pad);
+  ctx.moveTo(pad, 10); ctx.lineTo(pad, H - pad);
+  ctx.stroke();
+  ctx.strokeStyle = "#59c8ff";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  for (let i = 0; i < N; i++) {
+    const x = pad + (W - pad - 10) * i / (N - 1 || 1);
+    const y = (H - pad) - (H - pad - 10) *
+      (series[i] - lo) / ((hi - lo) || 1);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#8fa3c0";
+  ctx.font = "12px sans-serif";
+  ctx.fillText(`${lo.toFixed(1)}`, 4, H - pad);
+  ctx.fillText(`${hi.toFixed(1)}`, 4, 18);
+}
+
+// ── 분류 실행 ─────────────────────────────────────────────
+async function classify(feats) {
+  const n = feats.length;
+  const input = new ort.Tensor(
+    "float32", Float32Array.from(feats.flat()), [n, feats[0].length]);
+  const out = await session.run({ input });
+  const proba = out.probabilities.data;   // [n, n_classes]
+  const C = meta.classes.length;
+  const avg = new Array(C).fill(0);
+  for (let i = 0; i < n; i++)
+    for (let c = 0; c < C; c++) avg[c] += proba[i * C + c] / n;
+
+  BARS.innerHTML = "";
+  const order = [...avg.keys()].sort((a, b) => avg[b] - avg[a]);
+  for (const c of order) {
+    const row = document.createElement("div");
+    row.className = "bar-row" + (c === order[0] ? " best" : "");
+    row.innerHTML = `<span>${meta.classes[c]}</span>
+      <div class="bar"><div style="width:${(avg[c] * 100).toFixed(0)}%"></div></div>
+      <span>${(avg[c] * 100).toFixed(0)}%</span>`;
+    BARS.appendChild(row);
+  }
+  return meta.classes[order[0]];
+}
+
+// ── 파일 처리 ─────────────────────────────────────────────
+async function handleFile(file) {
+  STATUS.textContent = `${file.name} 읽는 중...`;
+  const text = await file.text();
+  const { feats, ampsSeries } = extractFeatures(text);
+  if (!feats.length) {
+    STATUS.textContent = "CSI_DATA 줄을 찾지 못했어요.";
+    return;
+  }
+  drawChart(ampsSeries);
+  const best = await classify(feats);
+  STATUS.textContent =
+    `${feats.length} 프레임 분석 · 예측: ${best}`;
+}
+
+DROP.addEventListener("click", () => {
+  const input = document.createElement("input");
+  input.type = "file";
+  input.accept = ".csv,.txt";
+  input.onchange = () => input.files[0] && handleFile(input.files[0]);
+  input.click();
+});
+DROP.addEventListener("dragover", e => {
+  e.preventDefault(); DROP.classList.add("over");
+});
+DROP.addEventListener("dragleave", () => DROP.classList.remove("over"));
+DROP.addEventListener("drop", e => {
+  e.preventDefault(); DROP.classList.remove("over");
+  const f = e.dataTransfer.files[0];
+  if (f) handleFile(f);
+});
+
+// ── 모델 로드 ─────────────────────────────────────────────
+(async () => {
+  try {
+    ort.env.wasm.wasmPaths =
+      "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
+    meta = await (await fetch("../model/csi_classifier.json")).json();
+    const buf = await (await fetch("../model/csi_classifier.onnx")).arrayBuffer();
+    session = await ort.InferenceSession.create(buf);
+    STATUS.textContent = "준비 완료. CSI CSV를 넣어보세요.";
+  } catch (e) {
+    STATUS.textContent =
+      "모델 로드 실패: 로컬 서버로 열어야 합니다 (python3 -m http.server).";
+  }
+})();
+</script>
+</body>
+</html>
