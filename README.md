@@ -66,9 +66,5 @@ public/dataset/  # 익명화 후 공개 가능한 사본 (SSID→AP_n, MAC→02:
 익명화: `.venv/bin/python host/anonymize.py data/csi/*.csv`
 (매핑은 `out/private_map.csv`, gitignore됨)
 
-## 주의
-
-- 남의 망에 접속/공격 금지. 이 프로젝트는 듣기만 함.
-- 학교에서 측정할 땐 선생님 허락 받기.
 
 MIT (LICENSE 참조)
