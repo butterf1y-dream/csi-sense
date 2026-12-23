@@ -37,19 +37,17 @@ def parse_pair(s):
     return float(a), float(b)
 
 
-def image_for(files, sender, rx0, rx_step, gx, gy, nfft, subtract=None):
+def image_for(files, sender, rx_positions, gx, gy, nfft, subtract=None):
     """격자 이미지 배열 (dy, dx) 반환.
 
-    files    : 위치 순서대로 정렬된 캡처 파일들
-    sender   : 송신기 좌표 (x, y)
-    rx0      : 수신기 첫 위치
-    rx_step  : 수신기 이동 간격
-    gx, gy   : 격자 좌표 축
-    subtract : (선택) 반사체 없이 찍은 베이스라인 글롭 → 차감하면
-               주변 벽/가구 같은 고정 반사의 영향을 줄일 수 있다.
+    files        : 위치 순서대로 정렬된 캡처 파일들
+    sender       : 송신기 좌표 (x, y)
+    rx_positions : 각 파일에 대응하는 수신기 좌표 리스트 [(x,y), ...]
+    gx, gy       : 격자 좌표 축
+    subtract     : (선택) 반사체 없이 찍은 베이스라인 글롭 → 차감하면
+                   주변 벽/가구 같은 고정 반사의 영향을 줄일 수 있다.
     """
-    # 수신기가 선로 위를 일정 간격으로 이동했다고 가정한 위치들
-    rx_positions = [(rx0[0] + i * rx_step, rx0[1]) for i in range(len(files))]
+    rx_positions = rx_positions[:len(files)]
 
     def pdp_of(path):
         """한 캡처의 정규화된 지연 프로파일(전력)을 구한다."""
@@ -59,16 +57,17 @@ def image_for(files, sender, rx0, rx_step, gx, gy, nfft, subtract=None):
         P, _ = pdp(frames, nfft)
         return P / (P.sum() + 1e-12)   # 총 전력 1로 정규화
 
-    profiles = []
-    for p in files:
+    profiles, kept = [], []
+    for i, p in enumerate(files):
         pr = pdp_of(p)
         if pr is None:
             print(f"  건너뜀 (프레임 부족): {os.path.basename(p)}")
             continue
         profiles.append(pr)
+        kept.append(i)
     if len(profiles) < 3:
         sys.exit("유효 캡처가 3개 미만")
-    rx_positions = rx_positions[:len(profiles)]
+    rx_positions = [rx_positions[i] for i in kept]
 
     # (선택) 반사체 없는 베이스라인을 빼서 반사체에 의한 성분만 남긴다
     if subtract:
@@ -105,9 +104,12 @@ def main():
     ap = argparse.ArgumentParser(description="SAR 역투영 이미징")
     ap.add_argument("files", help="SAR 캡처 글롭 (p00, p01 순서)")
     ap.add_argument("--sender", required=True, help="송신기 위치 x,y (m)")
-    ap.add_argument("--rx0", required=True, help="수신기 시작 위치 x,y (m)")
+    ap.add_argument("--rx0", default=None, help="수신기 시작 위치 x,y (m)")
     ap.add_argument("--rx-step", type=float, default=0.05,
                     help="수신기 이동 간격(m)")
+    ap.add_argument("--rx-pos", default=None,
+                    help="수신기 위치 목록 'x1,y1;x2,y2;...' (파일 순서와 일치). "
+                         "회전형 측정 시 사용. 지정하면 --rx0/--rx-step 무시")
     ap.add_argument("--grid", required=True,
                     help="격자 범위 xmin,xmax,ymin,ymax (m)")
     ap.add_argument("--step", type=float, default=0.05, help="격자 간격(m)")
@@ -122,14 +124,22 @@ def main():
     if not files:
         sys.exit(f"파일 없음: {args.files}")
     sender = parse_pair(args.sender)
-    rx0 = parse_pair(args.rx0)
+    if args.rx_pos:
+        # 회전형 등 임의 위치: 'x1,y1;x2,y2;...'
+        rx_positions = [parse_pair(p) for p in args.rx_pos.split(";") if p]
+    elif args.rx0:
+        rx0 = parse_pair(args.rx0)
+        rx_positions = [(rx0[0] + i * args.rx_step, rx0[1])
+                        for i in range(len(files))]
+    else:
+        sys.exit("--rx0 또는 --rx-pos 중 하나는 필요")
     gxmin, gxmax, gymin, gymax = [float(v) for v in args.grid.split(",")]
 
     gx = np.arange(gxmin, gxmax + args.step, args.step)
     gy = np.arange(gymin, gymax + args.step, args.step)
 
     print(f"{len(files)}개 캡처, 격자 {len(gx)}x{len(gy)}")
-    img = image_for(files, sender, rx0, args.rx_step, gx, gy,
+    img = image_for(files, sender, rx_positions, gx, gy,
                     args.nfft, args.subtract)
 
     # ---- 시각화 ----
@@ -152,9 +162,9 @@ def main():
     # 송신기와 수신기 이동 경로를 그림 위에 표시
     ax.plot([sender[0]], [sender[1]], "x", color="cyan", ms=10,
             label="송신기")
-    rx_line_x = [rx0[0] + i * args.rx_step for i in range(n)]
-    ax.plot(rx_line_x, [rx0[1]] * n, "o-", color="lime", ms=3,
-            lw=1, label="수신기 경로")
+    rxp = rx_positions[:n]
+    ax.plot([p[0] for p in rxp], [p[1] for p in rxp], "o-", color="lime",
+            ms=3, lw=1, label="수신기 경로")
     ax.legend(loc="upper right")
     ax.set_xlabel("x (m)")
     ax.set_ylabel("y (m)")
