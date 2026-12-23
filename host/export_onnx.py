@@ -97,6 +97,18 @@ def main():
         "input": "CSI_DATA 한 줄의 data 배열 ([I,Q,I,Q...])",
         "output": "클래스별 확률",
     }
+    # 브라우저에서 ONNX 런타임 없이 바로 계산할 수 있게 가중치도 내보낸다
+    scaler = clf.named_steps["standardscaler"]
+    lr = clf.named_steps["logisticregression"]
+    weights = {
+        **meta,
+        "mean": scaler.mean_.tolist(),
+        "scale": scaler.scale_.tolist(),
+        "coef": lr.coef_.tolist(),
+        "intercept": lr.intercept_.tolist(),
+    }
+    with open(os.path.join(args.outdir, "csi_classifier_weights.json"), "w") as f:
+        json.dump(weights, f, ensure_ascii=False, indent=2)
     with open(os.path.join(args.outdir, "csi_classifier.json"), "w") as f:
         json.dump(meta, f, ensure_ascii=False, indent=2)
 

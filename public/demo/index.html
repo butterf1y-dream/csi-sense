@@ -70,13 +70,12 @@
   </aside>
 </main>
 
-<script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
 <script>
 const DROP = document.getElementById("drop");
 const CHART = document.getElementById("chart");
 const BARS = document.getElementById("bars");
 const STATUS = document.getElementById("status");
-let session = null, meta = null;
+let meta = null, WEIGHTS = null;
 
 // ── CSI 한 줄에서 I/Q 배열 뽑기 ──────────────────────────────
 function parseDataField(line) {
@@ -169,17 +168,29 @@ function drawChart(series) {
   ctx.fillText(`${hi.toFixed(1)}`, 4, 18);
 }
 
-// ── 분류 실행 ─────────────────────────────────────────────
-async function classify(feats) {
-  const n = feats.length;
-  const input = new ort.Tensor(
-    "float32", Float32Array.from(feats.flat()), [n, feats[0].length]);
-  const out = await session.run({ input });
-  const proba = out.probabilities.data;   // [n, n_classes]
+// ── 분류 실행 (가중치로 직접 계산: 표준화 → 선형 → 시그모이드/softmax) ──
+function probaFromLogits(logits) {
+  if (logits.length === 1) {
+    const p = 1 / (1 + Math.exp(-logits[0]));
+    return [1 - p, p];
+  }
+  const mx = Math.max(...logits);
+  const ex = logits.map(l => Math.exp(l - mx));
+  const sum = ex.reduce((a, b) => a + b, 0);
+  return ex.map(e => e / sum);
+}
+
+function classify(feats) {
+  const { mean, scale, coef, intercept } = WEIGHTS;
   const C = meta.classes.length;
   const avg = new Array(C).fill(0);
-  for (let i = 0; i < n; i++)
-    for (let c = 0; c < C; c++) avg[c] += proba[i * C + c] / n;
+  for (const f of feats) {
+    const z = f.map((v, i) => (v - mean[i]) / scale[i]);
+    const logits = coef.map((row, j) =>
+      row.reduce((s, w, i) => s + w * z[i], 0) + intercept[j]);
+    const p = probaFromLogits(logits);
+    for (let c = 0; c < C; c++) avg[c] += p[c] / feats.length;
+  }
 
   BARS.innerHTML = "";
   const order = [...avg.keys()].sort((a, b) => avg[b] - avg[a]);
@@ -229,15 +240,13 @@ DROP.addEventListener("drop", e => {
 // ── 모델 로드 ─────────────────────────────────────────────
 (async () => {
   try {
-    ort.env.wasm.wasmPaths =
-      "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/";
-    meta = await (await fetch("../model/csi_classifier.json")).json();
-    const buf = await (await fetch("../model/csi_classifier.onnx")).arrayBuffer();
-    session = await ort.InferenceSession.create(buf);
+    const r = await fetch("../model/csi_classifier_weights.json");
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    WEIGHTS = await r.json();
+    meta = WEIGHTS;
     STATUS.textContent = "준비 완료. CSI CSV를 넣어보세요.";
   } catch (e) {
-    STATUS.textContent =
-      "모델 로드 실패: 로컬 서버로 열어야 합니다 (python3 -m http.server).";
+    STATUS.textContent = "모델 로드 실패: " + (e.message || e);
   }
 })();
 </script>
