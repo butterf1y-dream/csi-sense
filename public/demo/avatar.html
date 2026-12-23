@@ -128,8 +128,14 @@ function setActivity(act) {
 
 new GLTFLoader().load(MODEL_URL, gltf => {
   const model = gltf.scene;
-  model.scale.setScalar(0.95);
   scene.add(model);
+  // 모델 크기를 자동 측정해서 카메라/바닥을 맞춘다
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.position.y -= box.min.y;                 // 발을 바닥(y=0)에
+  const maxDim = Math.max(size.x, size.y, size.z);
+  camera.position.set(maxDim * 1.4, size.y * 0.65, maxDim * 1.9);
+  camera.lookAt(0, size.y * 0.45, 0);
   mixer = new THREE.AnimationMixer(model);
   for (const c of gltf.animations) actions[c.name] = mixer.clipAction(c);
   setActivity("still");
