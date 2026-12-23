@@ -181,10 +181,17 @@ new ResizeObserver(resize).observe(canvas);
 resize();
 
 const clock = new THREE.Clock();
+let frameNo = 0;
 function animate() {
   requestAnimationFrame(animate);
   const dt = clock.getDelta();
   if (mixer) mixer.update(dt);
+  // 디버그: 현재 클립과 가중치를 1초에 한 번 표시
+  if (currentClip && actions[currentClip] && (frameNo++ % 60 === 0)) {
+    dbg(`clip=${currentClip} weight=` +
+        `${actions[currentClip].getEffectiveWeight().toFixed(2)} ` +
+        `time=${actions[currentClip].time.toFixed(1)}s`);
+  }
   renderer.render(scene, camera);
 }
 animate();
