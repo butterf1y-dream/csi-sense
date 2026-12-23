@@ -133,8 +133,10 @@ function setActivity(act) {
 new GLTFLoader().load(MODEL_URL, gltf => {
   const model = gltf.scene;
   scene.add(model);
-  // 모델 원본 단위가 매우 크므로(수백 단위) 키를 1.7m로 정규화한다
-  const box = new THREE.Box3().setFromObject(model);
+  // 모델 원본 단위가 매우 크므로(수백 단위) 키를 1.7m로 정규화한다.
+  // 단, 경계 상자는 "보이는 메시"만으로 계산한다 (빈 노드가 크기를 부풀림).
+  const box = new THREE.Box3();
+  model.traverse(o => { if (o.isMesh) box.expandByObject(o); });
   const size = box.getSize(new THREE.Vector3());
   const targetH = 1.7;
   const k = targetH / size.y;
