@@ -56,6 +56,29 @@ PC 도구:
 .venv/bin/python host/csi_sar.py 'out/dataset/sar_*_p*.csv' --sender 0.5,2 --rx0 0,0 --grid -1,2,-0.5,3
 ```
 
+## 모델 (활동 분류)
+
+- 입력: CSI 1프레임의 진폭 통계 8개
+  (`amp_mean/std/median`, 프레임 차이 `diff_mean/std/max`, `amp_p10/p90`)
+- 모델: 로지스틱 회귀 (스케일러 + 선형, 시그모이드/softmax)
+- 학습 데이터: still 4,547 + hand 6,832 = 11,379 프레임
+- 성능: 그룹 CV **97.2% ± 1.2%** (RF 기준), 데모용 LR 학습 정확도 76.9%
+- 파일:
+  - `out/model/model.joblib` — 전체 파이프라인 (로컬 전용)
+  - `public/model/csi_classifier.onnx` (1KB) + `csi_classifier_weights.json` (982B) — 브라우저용
+
+```bash
+# 학습 + 평가 + 저장
+.venv/bin/python host/csi_ml.py out/dataset/still_*.csv out/dataset/hand_*.csv --verbose --save out/model/model.joblib
+# 저장된 모델로 예측 (재학습 없음)
+.venv/bin/python host/csi_ml.py --load out/model/model.joblib --predict out/dataset/새파일.csv
+# 브라우저용 내보내기 (가중치 JSON이 데모에서 쓰임)
+.venv/bin/python host/export_onnx.py out/dataset/still_*.csv out/dataset/hand_*.csv
+```
+
+브라우저 JS 추론은 sklearn과 수치적으로 일치함 (동일 학습셋 기준 차이 ~1e-4 이하).
+다른 환경의 CSI는 분포가 달라서 정확도가 떨어질 수 있음 (도메인 차이).
+
 ## 데이터 정책
 
 측정 원본은 로컬 전용 (gitignore). 공개용은 익명화 사본만.
