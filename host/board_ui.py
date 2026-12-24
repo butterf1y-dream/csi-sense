@@ -88,7 +88,7 @@ class ChipProbe(QThread):
 class BoardMonitor(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("last_wish 보드 모니터")
+        self.setWindowTitle("csi-sense 보드 모니터")
         self.resize(820, 420)
         self.chips = {}      # port -> 칩 이름
         self.probes = {}     # port -> ChipProbe (참조 유지)

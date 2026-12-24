@@ -1,4 +1,4 @@
-# last_wish
+# csi-sense
 
 Wi-Fi CSI로 **사람이 지금 뭘 하고 있는지** 읽는 프로젝트.
 ESP32 계열 보드(C6 / ESP32)로 CSI를 수집해서 움직임·활동을 분류하고,
